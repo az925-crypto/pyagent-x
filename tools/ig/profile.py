@@ -1,5 +1,7 @@
 import time
-from ._shared import get_client, _SuppressInstaErrors
+import asyncio
+from ._shared import get_client, _SuppressInstaErrors, friendly_ig_error
+from ._cache import cache_get, cache_set
 
 
 def _ents(users):
@@ -14,7 +16,7 @@ def _ents(users):
     ]
 
 
-async def ig_profile(username: str) -> dict:
+def _run(username: str, followers_amount: int, following_amount: int) -> dict:
     t0 = time.monotonic()
     try:
         with _SuppressInstaErrors():
@@ -36,16 +38,18 @@ async def ig_profile(username: str) -> dict:
             "isBusiness": user.is_business,
         }
         fl, fg = [], []
-        try:
-            with _SuppressInstaErrors():
-                fg = _ents(cl.user_following(user.pk, amount=100))
-        except Exception:
-            pass
-        try:
-            with _SuppressInstaErrors():
-                fl = _ents(cl.user_followers(user.pk, amount=100))
-        except Exception:
-            pass
+        if following_amount > 0:
+            try:
+                with _SuppressInstaErrors():
+                    fg = _ents(cl.user_following(user.pk, amount=following_amount))
+            except Exception:
+                pass
+        if followers_amount > 0:
+            try:
+                with _SuppressInstaErrors():
+                    fl = _ents(cl.user_followers(user.pk, amount=followers_amount))
+            except Exception:
+                pass
         return {
             "success": True,
             "data": {"profile": p, "followingList": fg, "followerList": fl},
@@ -54,4 +58,18 @@ async def ig_profile(username: str) -> dict:
     except ImportError:
         return {"success": False, "error": "instagrapi not installed. pip install instagrapi"}
     except Exception as e:
-        return {"success": False, "error": str(e)}
+        return {"success": False, "error": friendly_ig_error(e)}
+
+
+async def ig_profile(username: str, followers_amount: int = 100, following_amount: int = 100,
+                     use_cache: bool = True) -> dict:
+    # instagrapi calls are blocking; run them off the event loop.
+    key = f"profile:{username}:{followers_amount}:{following_amount}"
+    if use_cache:
+        cached = cache_get(key)
+        if cached:
+            return cached
+    res = await asyncio.to_thread(_run, username, followers_amount, following_amount)
+    if use_cache and res.get("success"):
+        cache_set(key, res)
+    return res
