@@ -1,4 +1,5 @@
 import time
+import asyncio
 from ._shared import get_client, _SuppressInstaErrors
 
 
@@ -14,7 +15,7 @@ def _ents(users):
     ]
 
 
-async def ig_profile(username: str) -> dict:
+def _run(username: str, followers_amount: int, following_amount: int) -> dict:
     t0 = time.monotonic()
     try:
         with _SuppressInstaErrors():
@@ -36,16 +37,18 @@ async def ig_profile(username: str) -> dict:
             "isBusiness": user.is_business,
         }
         fl, fg = [], []
-        try:
-            with _SuppressInstaErrors():
-                fg = _ents(cl.user_following(user.pk, amount=100))
-        except Exception:
-            pass
-        try:
-            with _SuppressInstaErrors():
-                fl = _ents(cl.user_followers(user.pk, amount=100))
-        except Exception:
-            pass
+        if following_amount > 0:
+            try:
+                with _SuppressInstaErrors():
+                    fg = _ents(cl.user_following(user.pk, amount=following_amount))
+            except Exception:
+                pass
+        if followers_amount > 0:
+            try:
+                with _SuppressInstaErrors():
+                    fl = _ents(cl.user_followers(user.pk, amount=followers_amount))
+            except Exception:
+                pass
         return {
             "success": True,
             "data": {"profile": p, "followingList": fg, "followerList": fl},
@@ -55,3 +58,8 @@ async def ig_profile(username: str) -> dict:
         return {"success": False, "error": "instagrapi not installed. pip install instagrapi"}
     except Exception as e:
         return {"success": False, "error": str(e)}
+
+
+async def ig_profile(username: str, followers_amount: int = 100, following_amount: int = 100) -> dict:
+    # instagrapi calls are blocking; run them off the event loop.
+    return await asyncio.to_thread(_run, username, followers_amount, following_amount)

@@ -1,4 +1,5 @@
 import time
+import asyncio
 from ._shared import get_client, _SuppressInstaErrors
 
 
@@ -10,7 +11,7 @@ def _safe_call(func, *args):
         return None
 
 
-async def ig_media(username: str, amount: int = 5) -> dict:
+def _run(username: str, amount: int, include_likers: bool) -> dict:
     t0 = time.monotonic()
     try:
         cl = get_client()
@@ -39,9 +40,10 @@ async def ig_media(username: str, amount: int = 5) -> dict:
                     {"username": c.user.username, "text": c.text, "pk": c.pk}
                     for c in comments
                 ]
-            likers = _safe_call(cl.media_likers, m.pk)
-            if likers:
-                item["likers"] = [u.username for u in likers]
+            if include_likers:
+                likers = _safe_call(cl.media_likers, m.pk)
+                if likers:
+                    item["likers"] = [u.username for u in likers]
             result.append(item)
         return {
             "success": True,
@@ -52,3 +54,7 @@ async def ig_media(username: str, amount: int = 5) -> dict:
         return {"success": False, "error": "instagrapi not installed. pip install instagrapi"}
     except Exception as e:
         return {"success": False, "error": str(e)}
+
+
+async def ig_media(username: str, amount: int = 5, include_likers: bool = True) -> dict:
+    return await asyncio.to_thread(_run, username, amount, include_likers)

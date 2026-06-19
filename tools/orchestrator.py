@@ -7,8 +7,8 @@ from .ig.media import ig_media
 from .ig.download import ig_download
 
 
-async def run_ig(username: str, on_progress=None):
-    result = await ig_profile(username)
+async def run_ig(username: str, followers_amount: int = 100, following_amount: int = 100, on_progress=None):
+    result = await ig_profile(username, followers_amount, following_amount)
     return result
 
 
@@ -20,12 +20,12 @@ async def run_sherlock(username: str, on_progress=None):
     return await sherlock_search(username, on_progress)
 
 
-async def run_ig_followers(username: str, on_progress=None):
-    return await ig_followers(username)
+async def run_ig_followers(username: str, amount: int = 100, on_progress=None):
+    return await ig_followers(username, amount)
 
 
-async def run_ig_following(username: str, on_progress=None):
-    return await ig_following(username)
+async def run_ig_following(username: str, amount: int = 100, on_progress=None):
+    return await ig_following(username, amount)
 
 
 async def run_ig_media(username: str, amount: int = 5, on_progress=None):

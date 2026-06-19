@@ -1,4 +1,5 @@
 import time
+import asyncio
 from pathlib import Path
 from ._shared import get_client, _SuppressInstaErrors
 
@@ -13,7 +14,7 @@ def _safe_call(func, *args):
         return None
 
 
-async def ig_download(username: str, amount: int = 5) -> dict:
+def _run(username: str, amount: int) -> dict:
     t0 = time.monotonic()
     try:
         cl = get_client()
@@ -64,3 +65,7 @@ async def ig_download(username: str, amount: int = 5) -> dict:
         return {"success": False, "error": "instagrapi not installed. pip install instagrapi"}
     except Exception as e:
         return {"success": False, "error": str(e)}
+
+
+async def ig_download(username: str, amount: int = 5) -> dict:
+    return await asyncio.to_thread(_run, username, amount)

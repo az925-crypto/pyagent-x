@@ -1,14 +1,15 @@
 import time
+import asyncio
 from ._shared import get_client, _SuppressInstaErrors
 
 
-async def ig_followers(username: str) -> dict:
+def _run(username: str, amount: int) -> dict:
     t0 = time.monotonic()
     try:
         with _SuppressInstaErrors():
             cl = get_client()
             user_id = cl.user_id_from_username(username)
-            followers = cl.user_followers(user_id, amount=100)
+            followers = cl.user_followers(user_id, amount=amount)
         return {
             "success": True,
             "data": {
@@ -25,3 +26,7 @@ async def ig_followers(username: str) -> dict:
         return {"success": False, "error": "instagrapi not installed. pip install instagrapi"}
     except Exception as e:
         return {"success": False, "error": str(e)}
+
+
+async def ig_followers(username: str, amount: int = 100) -> dict:
+    return await asyncio.to_thread(_run, username, amount)

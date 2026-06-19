@@ -31,7 +31,10 @@
 | `media <user> [n]` | Instagram posts + comments |
 | `download <user> [n]` | Download Instagram media |
 | `chat` | Agentic AI mode (investigasi otomatis) |
-| `reconnect` | Reload AI provider dari .env |
+| `setup` | Setup wizard interaktif (provider, key, model) |
+| `model` | Ganti model aktif (daftar live dari provider) |
+| `provider` | Ganti AI provider |
+| `reconnect` | Reload AI provider dari konfigurasi |
 | `clear` | Clear screen |
 | `exit` | Keluar |
 
@@ -89,7 +92,34 @@ pip install --break-system-packages -r requirements.txt
 
 > **Catatan:** `--break-system-packages` diperlukan di Ubuntu 24.04+ karena kebijakan PEP 668. Alternatif: gunakan `python3 -m venv .venv` lalu `source .venv/bin/activate` untuk menghindari flag tersebut.
 
-### Konfigurasi Environment
+### Konfigurasi via Setup Wizard (disarankan)
+
+Saat pertama kali dijalankan, jika belum ada konfigurasi AI, CLI otomatis masuk
+**setup wizard** (gaya OpenCode):
+
+1. Cek dependency yang hilang & tawarkan `pip install`
+2. Pilih provider (Gemini / OpenRouter / Zen)
+3. Masukkan API key (input tersembunyi) — divalidasi langsung ke provider
+4. Pilih model dari **daftar live** yang ditarik dari API provider
+5. (opsional) kredensial Instagram
+6. Tersimpan & langsung aktif
+
+```bash
+python3 main.py setup   # jalankan/ulang wizard kapan saja
+```
+
+Di dalam CLI: `model` (ganti model), `provider` (ganti provider), `setup` (ulang).
+
+Konfigurasi disimpan terpisah dari repo:
+
+| File | Isi |
+|------|-----|
+| `~/.config/agent-x/config.json` | provider aktif + model per provider (non-rahasia) |
+| `~/.local/share/agent-x/auth.json` | API key, kredensial IG, token GitHub (perm `0600`) |
+
+> Precedence: variabel environment / `.env` selalu menang atas konfigurasi tersimpan.
+
+### Konfigurasi Environment (manual, alternatif)
 
 ```bash
 cp .env.example .env
@@ -171,6 +201,8 @@ pyagent-x/
 │   ├── provider.py            # AI provider (Gemini/OpenRouter/Zen)
 │   ├── shared.py              # System prompt + stream helpers
 │   ├── runtime.py             # Agent runtime (function calling loop)
+│   ├── config.py              # Persistent config + credential store
+│   ├── setup_wizard.py        # Interactive first-run setup (OpenCode-style)
 │   └── memory.py              # Persistent memory (memory.json)
 ├── tools/
 │   ├── orchestrator.py        # Tool bridge

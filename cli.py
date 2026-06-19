@@ -21,10 +21,11 @@ from prompt_toolkit.key_binding import KeyBindings
 
 from agent.provider import create_provider, get_model, get_provider_info, recreate_provider
 from agent.shared import analyze_with_ai_stream
+from agent import config as agent_config
 from tools.orchestrator import run_ig, run_sherlock, run_scan, run_ig_followers, run_ig_following, run_ig_media, run_ig_download
 
 console = Console()
-COMMANDS = ["ig", "similar", "scan", "followers", "following", "media", "download", "chat", "reconnect", "help", "clear", "exit"]
+COMMANDS = ["ig", "similar", "scan", "followers", "following", "media", "download", "chat", "model", "provider", "setup", "reconnect", "help", "clear", "exit"]
 
 _ai = None
 _chat_agent = None
@@ -66,7 +67,10 @@ def show_help():
         ("media <user> [n]", "Instagram posts + comments"),
         ("download <user> [n]", "Download Instagram media"),
         ("chat", "Agentic AI mode"),
-        ("reconnect", "Reload AI provider from .env"),
+        ("model", "Switch active AI model"),
+        ("provider", "Switch AI provider (setup)"),
+        ("setup", "Re-run configuration wizard"),
+        ("reconnect", "Reload AI provider from config"),
         ("clear", "Clear screen"),
         ("exit", "Exit"),
     ]
@@ -259,10 +263,55 @@ async def cmd_reconnect():
     console.print(f"[green]Provider reloaded: {info['type']} / {info['model']}[/green]")
 
 
+def _reload_ai():
+    """Re-read config into env and rebuild the AI provider."""
+    global _ai
+    agent_config.load_into_env()
+    _ai = recreate_provider()
+
+
+async def cmd_setup():
+    from agent.setup_wizard import run_setup
+    await asyncio.to_thread(run_setup, console)
+    _reload_ai()
+    info = get_provider_info()
+    console.print(f"[green]Active: {info['type']} / {get_model()}[/green]")
+
+
+async def cmd_model():
+    """Switch the active model for the current provider (OpenCode-style /models)."""
+    from agent.setup_wizard import _pick_model
+    provider = os.environ.get("AI_PROVIDER", "gemini")
+    api_key = agent_config.get_api_key(provider) or os.environ.get(
+        agent_config.PROVIDERS.get(provider, agent_config.PROVIDERS["gemini"])[1], ""
+    )
+    if not api_key:
+        console.print("[red]Provider belum punya API key. Jalankan 'setup' dulu.[/red]")
+        return
+    model = await asyncio.to_thread(_pick_model, console, provider, api_key)
+    agent_config.set_active_model(provider, model)
+    _reload_ai()
+    console.print(f"[green]Model aktif: {provider} / {model}[/green]")
+
+
+async def cmd_provider():
+    """Switch provider (re-runs the relevant setup steps)."""
+    await cmd_setup()
+
+
 async def main_loop():
     global _ai
     print_banner()
-    console.print(f"[dim]Provider: {get_provider_info()['type']} / Model: {get_model()}[/dim]")
+
+    # First-run: no provider/key configured -> launch the setup wizard.
+    if not agent_config.is_configured():
+        console.print("[yellow]Belum ada konfigurasi AI. Memulai setup...[/yellow]\n")
+        from agent.setup_wizard import run_setup
+        await asyncio.to_thread(run_setup, console)
+        agent_config.load_into_env()
+
+    console.print(f"[dim]Provider: {os.environ.get('AI_PROVIDER', 'gemini')} / Model: {get_model()}[/dim]")
+    console.print("[dim]Ketik 'setup' untuk konfigurasi, 'model' untuk ganti model.[/dim]")
     console.print()
 
     bindings = KeyBindings()
@@ -343,6 +392,12 @@ async def main_loop():
                 console.print("[red]usage: download <username> [n][/red]")
         elif cmd == "chat":
             await cmd_chat()
+        elif cmd == "setup":
+            await cmd_setup()
+        elif cmd == "model":
+            await cmd_model()
+        elif cmd == "provider":
+            await cmd_provider()
         elif cmd == "reconnect":
             await cmd_reconnect()
         else:

@@ -68,19 +68,10 @@ async def _exec_ig_profile(args: dict) -> dict:
     username = args.get("username", "")
     followers_limit = args.get("followersLimit")
     following_limit = args.get("followingLimit")
-    result = await run_ig(username)
-    if isinstance(result, dict) and "data" in result:
-        data = result.get("data", {})
-        if isinstance(data, dict):
-            if followers_limit is not None:
-                fl = data.get("followerList", [])
-                if isinstance(fl, list) and len(fl) > int(followers_limit):
-                    data["followerList"] = fl[:int(followers_limit)]
-            if following_limit is not None:
-                fl = data.get("followingList", [])
-                if isinstance(fl, list) and len(fl) > int(following_limit):
-                    data["followingList"] = fl[:int(following_limit)]
-    return result
+    # Honor the limits at fetch time so we don't paginate 100 entries we'll discard.
+    followers_amount = int(followers_limit) if followers_limit is not None else 100
+    following_amount = int(following_limit) if following_limit is not None else 100
+    return await run_ig(username, followers_amount, following_amount)
 
 
 async def _exec_ig_media(args: dict) -> dict:
