@@ -102,6 +102,51 @@ def fetch_models(provider: str, api_key: str) -> list[str]:
         return []
 
 
+_CATALOG: dict | None = None
+
+
+def fetch_catalog() -> dict:
+    """Fetch models.dev catalog → flat dict[model_id] = {context, input, output}.
+    Cached per process; best-effort (empty on failure)."""
+    global _CATALOG
+    if _CATALOG is not None:
+        return _CATALOG
+    flat: dict = {}
+    try:
+        with httpx.Client(timeout=20) as client:
+            r = client.get("https://models.dev/api.json")
+            r.raise_for_status()
+            raw = r.json()
+        for _prov_id, prov in (raw or {}).items():
+            for mid, m in ((prov or {}).get("models") or {}).items():
+                cost = m.get("cost") or {}
+                limit = m.get("limit") or {}
+                flat[mid] = {
+                    "context": limit.get("context"),
+                    "input": cost.get("input"),
+                    "output": cost.get("output"),
+                }
+    except Exception:
+        flat = {}
+    _CATALOG = flat
+    return _CATALOG
+
+
+def model_annotation(model_id: str, catalog: dict) -> str:
+    """Return a dim '(ctx 1000k, $0.3/2.5 per Mtok)' suffix for a model id."""
+    info = catalog.get(model_id) or catalog.get(model_id.split("/")[-1])
+    if not info:
+        return ""
+    bits = []
+    ctx = info.get("context")
+    if ctx:
+        bits.append(f"ctx {ctx // 1000}k" if ctx >= 1000 else f"ctx {ctx}")
+    inp, out = info.get("input"), info.get("output")
+    if inp is not None and out is not None:
+        bits.append(f"${inp}/{out} per Mtok")
+    return f"  [dim]({', '.join(bits)})[/dim]" if bits else ""
+
+
 def test_key(provider: str, api_key: str) -> tuple[bool, str]:
     """Validate a key by hitting the provider's models endpoint."""
     try:
@@ -156,7 +201,11 @@ def _pick_model(console: Console, provider: str, api_key: str) -> str:
             models = filtered or models
         models = models[:40]
 
-    options = [(m, m + ("  [dim](default)[/dim]" if m == default else "")) for m in models]
+    catalog = fetch_catalog()
+    options = []
+    for m in models:
+        label = m + ("  [dim](default)[/dim]" if m == default else "") + model_annotation(m, catalog)
+        options.append((m, label))
     options.append(("__manual__", "Ketik manual"))
     choice = _choose(console, "Pilih model", options)
     if choice == "__manual__":
@@ -184,6 +233,7 @@ def run_setup(console: Console, install_deps: bool = True) -> bool:
     )
 
     # 2. api key (with validation loop)
+    key_ok = False
     while True:
         console.print(f"[dim]Dapatkan API key di: {KEY_HINTS[provider]}[/dim]")
         api_key = pt_prompt(f"{PROVIDER_LABELS[provider]} API key: ", is_password=True).strip()
@@ -191,8 +241,8 @@ def run_setup(console: Console, install_deps: bool = True) -> bool:
             console.print("[red]API key wajib diisi.[/red]")
             continue
         console.print("[cyan]Memvalidasi key...[/cyan]")
-        ok, msg = test_key(provider, api_key)
-        if ok:
+        key_ok, msg = test_key(provider, api_key)
+        if key_ok:
             console.print("[green]Key valid.[/green]")
             break
         console.print(f"[red]Key gagal divalidasi: {msg}[/red]")
@@ -203,8 +253,9 @@ def run_setup(console: Console, install_deps: bool = True) -> bool:
     # 3. model
     model = _pick_model(console, provider, api_key)
 
-    # 4. persist provider config
+    # 4. persist provider config + connection status
     cfg.save_provider(provider, api_key=api_key, model=model)
+    cfg.save_connection_status(provider, model, key_ok)
     cfg.load_into_env()
 
     # 5. optional Instagram credentials

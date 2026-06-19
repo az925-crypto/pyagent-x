@@ -28,12 +28,15 @@
 | `scan <target>` | DNS/GeoIP scan + AI threat report |
 | `followers <user>` | Instagram followers list |
 | `following <user>` | Instagram following list |
-| `media <user> [n]` | Instagram posts + comments |
+| `media <user> [n] [likers]` | Instagram posts + comments (likers opt-in via flag) |
 | `download <user> [n]` | Download Instagram media |
 | `chat` | Agentic AI mode (investigasi otomatis) |
 | `setup` | Setup wizard interaktif (provider, key, model) |
-| `model` | Ganti model aktif (daftar live dari provider) |
+| `model` | Ganti model aktif (daftar live + harga/konteks dari models.dev) |
 | `provider` | Ganti AI provider |
+| `auth [list\|logout <p>]` | Lihat / hapus API key provider tersimpan |
+| `igstatus` | Cek kesehatan sesi Instagram |
+| `export <fmt> [path]` | Export hasil terakhir ke json/csv/md |
 | `reconnect` | Reload AI provider dari konfigurasi |
 | `clear` | Clear screen |
 | `exit` | Keluar |
@@ -118,6 +121,13 @@ Konfigurasi disimpan terpisah dari repo:
 | `~/.local/share/agent-x/auth.json` | API key, kredensial IG, token GitHub (perm `0600`) |
 
 > Precedence: variabel environment / `.env` selalu menang atas konfigurasi tersimpan.
+
+**Env opsional terkait IG:**
+
+| Variabel | Default | Fungsi |
+|----------|---------|--------|
+| `IG_CACHE_TTL` | `3600` | TTL cache disk hasil profile/followers/following (detik). `0` = matikan cache. |
+| `IG_VERIFY_ON_START` | `1` | Verifikasi sesi IG saat startup CLI. `0` = lewati. |
 
 ### Konfigurasi Environment (manual, alternatif)
 

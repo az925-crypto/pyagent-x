@@ -2,6 +2,8 @@ import os
 import io
 import sys
 import time
+import random
+import hashlib
 import tempfile
 from pathlib import Path
 
@@ -34,24 +36,54 @@ _client_last_used = 0
 _CLIENT_TTL = 300
 
 
+# Pool of modern Android device/UA profiles. A profile is chosen *deterministically*
+# per account (hash of username/sessionid) so the same account always presents the
+# same device — rotating the device every run is what triggers IG challenges.
+DEVICE_POOL = [
+    {
+        "device": {"manufacturer": "Samsung", "model": "SM-S918B", "android_version": 14,
+                   "android_release": "14.0.0", "dpi": "480dpi", "resolution": "1440x3088",
+                   "chipset": "qcom"},
+        "ua": "Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 "
+              "(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36",
+    },
+    {
+        "device": {"manufacturer": "Google", "model": "Pixel 8 Pro", "android_version": 14,
+                   "android_release": "14.0.0", "dpi": "489dpi", "resolution": "1344x2992",
+                   "chipset": "Tensor G3"},
+        "ua": "Mozilla/5.0 (Linux; Android 14; Pixel 8 Pro) AppleWebKit/537.36 "
+              "(KHTML, like Gecko) Chrome/123.0.0.0 Mobile Safari/537.36",
+    },
+    {
+        "device": {"manufacturer": "Xiaomi", "model": "23049PCD8G", "android_version": 13,
+                   "android_release": "13.0.0", "dpi": "440dpi", "resolution": "1080x2400",
+                   "chipset": "qcom"},
+        "ua": "Mozilla/5.0 (Linux; Android 13; 23049PCD8G) AppleWebKit/537.36 "
+              "(KHTML, like Gecko) Chrome/122.0.0.0 Mobile Safari/537.36",
+    },
+    {
+        "device": {"manufacturer": "OnePlus", "model": "CPH2581", "android_version": 14,
+                   "android_release": "14.0.0", "dpi": "450dpi", "resolution": "1240x2772",
+                   "chipset": "qcom"},
+        "ua": "Mozilla/5.0 (Linux; Android 14; CPH2581) AppleWebKit/537.36 "
+              "(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36",
+    },
+]
+
+
+def _pick_profile(seed: str) -> dict:
+    h = int(hashlib.sha256((seed or "agent-x-default").encode()).hexdigest(), 16)
+    return DEVICE_POOL[h % len(DEVICE_POOL)]
+
+
 def _make_client():
     from instagrapi import Client
     cl = Client()
     cl.delay_range = [5, 12]
     cl.request_timeout = 45
-    cl.set_user_agent(
-        "Mozilla/5.0 (Linux; Android 13; SM-S901B) AppleWebKit/537.36 "
-        "(KHTML, like Gecko) Chrome/112.0.0.0 Mobile Safari/537.36"
-    )
-    cl.set_device({
-        "manufacturer": "Samsung",
-        "model": "SM-S901B",
-        "android_version": 13,
-        "android_release": "12.0.0",
-        "dpi": "420dpi",
-        "resolution": "1080x2280",
-        "chipset": "exynos2200",
-    })
+    profile = _pick_profile(IG_USER or IG_SID or "")
+    cl.set_user_agent(profile["ua"])
+    cl.set_device(dict(profile["device"]))
     if SESSION_FILE.exists():
         try:
             cl.load_settings(str(SESSION_FILE))
@@ -107,3 +139,75 @@ def get_client():
     _client_cache = _make_client()
     _client_last_used = now
     return _client_cache
+
+
+def friendly_ig_error(e) -> str:
+    """Map raw instagrapi exceptions to actionable, human-readable messages."""
+    name = type(e).__name__.lower()
+    s = str(e).lower()
+    if "challenge" in name or "challenge" in s:
+        return ("Instagram meminta verifikasi (challenge). Login manual di app/browser "
+                "dengan akun ini dulu, lalu ambil ulang IG_SESSIONID.")
+    if ("login" in name and "required" in name) or "login_required" in s:
+        return ("Sesi tidak valid / kadaluarsa. Jalankan 'setup' untuk login ulang "
+                "atau perbarui IG_SESSIONID.")
+    if "ratelimit" in name or "429" in s or "please wait a few minutes" in s:
+        return "Kena rate limit Instagram. Tunggu beberapa menit sebelum mencoba lagi."
+    if "feedback_required" in s:
+        return "Instagram memblokir sementara (feedback_required). Kurangi intensitas & tunggu."
+    if "two_factor" in s or "2fa" in s:
+        return "Akun butuh 2FA. Gunakan IG_SESSIONID dari sesi yang sudah lolos 2FA."
+    if "no module named" in s or isinstance(e, ImportError):
+        return "instagrapi belum terpasang. pip install instagrapi (atau jalankan 'setup')."
+    if "ig_username" in s or "ig_sessionid required" in s:
+        return "Kredensial Instagram belum diset. Jalankan 'setup' untuk mengisinya."
+    return f"Gagal mengakses Instagram: {e}"
+
+
+def verify_session(cl=None) -> dict:
+    """Verify the IG session via account_info(). Returns {ok, username, message}."""
+    if not (IG_SID or (IG_USER and IG_PASS)):
+        return {"ok": False, "message": "Kredensial Instagram belum diset. Jalankan 'setup'."}
+    try:
+        with _SuppressInstaErrors():
+            if cl is None:
+                cl = get_client()
+            info = cl.account_info()
+        return {"ok": True, "username": getattr(info, "username", IG_USER), "message": "Sesi aktif"}
+    except Exception as e:
+        return {"ok": False, "message": friendly_ig_error(e), "error": str(e)}
+
+
+def adaptive_paged(cl, kind: str, user_id, amount: int):
+    """Fetch followers/following in chunks with adaptive backoff for large amounts.
+
+    kind: 'followers' | 'following'. Falls back to the plain call if the chunked
+    API is unavailable. Returns a dict[pk] -> UserShort like instagrapi does.
+    """
+    plain = getattr(cl, f"user_{kind}")
+    chunk_fn = getattr(cl, f"user_{kind}_v1_chunk", None)
+    if chunk_fn is None or amount <= 200:
+        return plain(user_id, amount=amount)
+
+    collected: dict = {}
+    max_id = ""
+    delay = 4.0
+    fails = 0
+    while len(collected) < amount:
+        want = min(100, amount - len(collected))
+        try:
+            with _SuppressInstaErrors():
+                users, max_id = chunk_fn(user_id, max_amount=want, max_id=max_id)
+            for u in users:
+                collected[u.pk] = u
+            fails = 0
+            if not max_id:
+                break
+            delay = max(4.0, delay * 0.9)  # ease off when things go smoothly
+        except Exception:
+            fails += 1
+            if fails >= 3:
+                break
+            delay = min(60.0, delay * 2)  # back off harder on errors
+        time.sleep(delay + random.uniform(0, 2))
+    return collected

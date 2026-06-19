@@ -1,6 +1,7 @@
 import time
 import asyncio
-from ._shared import get_client, _SuppressInstaErrors
+from ._shared import get_client, _SuppressInstaErrors, adaptive_paged, friendly_ig_error
+from ._cache import cache_get, cache_set
 
 
 def _run(username: str, amount: int) -> dict:
@@ -9,7 +10,7 @@ def _run(username: str, amount: int) -> dict:
         with _SuppressInstaErrors():
             cl = get_client()
             user_id = cl.user_id_from_username(username)
-            following = cl.user_following(user_id, amount=amount)
+            following = adaptive_paged(cl, "following", user_id, amount)
         return {
             "success": True,
             "data": {
@@ -25,8 +26,16 @@ def _run(username: str, amount: int) -> dict:
     except ImportError:
         return {"success": False, "error": "instagrapi not installed. pip install instagrapi"}
     except Exception as e:
-        return {"success": False, "error": str(e)}
+        return {"success": False, "error": friendly_ig_error(e)}
 
 
-async def ig_following(username: str, amount: int = 100) -> dict:
-    return await asyncio.to_thread(_run, username, amount)
+async def ig_following(username: str, amount: int = 100, use_cache: bool = True) -> dict:
+    key = f"following:{username}:{amount}"
+    if use_cache:
+        cached = cache_get(key)
+        if cached:
+            return cached
+    res = await asyncio.to_thread(_run, username, amount)
+    if use_cache and res.get("success"):
+        cache_set(key, res)
+    return res

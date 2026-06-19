@@ -1,6 +1,6 @@
 import time
 import asyncio
-from ._shared import get_client, _SuppressInstaErrors
+from ._shared import get_client, _SuppressInstaErrors, friendly_ig_error
 
 
 def _safe_call(func, *args):
@@ -53,7 +53,7 @@ def _run(username: str, amount: int, include_likers: bool) -> dict:
     except ImportError:
         return {"success": False, "error": "instagrapi not installed. pip install instagrapi"}
     except Exception as e:
-        return {"success": False, "error": str(e)}
+        return {"success": False, "error": friendly_ig_error(e)}
 
 
 async def ig_media(username: str, amount: int = 5, include_likers: bool = True) -> dict:

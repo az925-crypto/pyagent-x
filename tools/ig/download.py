@@ -1,7 +1,7 @@
 import time
 import asyncio
 from pathlib import Path
-from ._shared import get_client, _SuppressInstaErrors
+from ._shared import get_client, _SuppressInstaErrors, friendly_ig_error
 
 DL_DIR = Path(__file__).parent / "downloads"
 
@@ -64,7 +64,7 @@ def _run(username: str, amount: int) -> dict:
     except ImportError:
         return {"success": False, "error": "instagrapi not installed. pip install instagrapi"}
     except Exception as e:
-        return {"success": False, "error": str(e)}
+        return {"success": False, "error": friendly_ig_error(e)}
 
 
 async def ig_download(username: str, amount: int = 5) -> dict:

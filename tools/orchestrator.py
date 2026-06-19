@@ -28,8 +28,8 @@ async def run_ig_following(username: str, amount: int = 100, on_progress=None):
     return await ig_following(username, amount)
 
 
-async def run_ig_media(username: str, amount: int = 5, on_progress=None):
-    return await ig_media(username, amount)
+async def run_ig_media(username: str, amount: int = 5, include_likers: bool = True, on_progress=None):
+    return await ig_media(username, amount, include_likers)
 
 
 async def run_ig_download(username: str, amount: int = 5, on_progress=None):

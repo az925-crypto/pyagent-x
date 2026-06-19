@@ -72,3 +72,36 @@ def test_auth_file_permissions(cfg):
     cfg.save_provider("gemini", api_key="secret")
     mode = stat.S_IMODE(os.stat(cfg.AUTH_FILE).st_mode)
     assert mode == 0o600
+
+
+def test_mask_key(cfg):
+    assert cfg.mask_key("") == ""
+    assert cfg.mask_key("short") == "*****"
+    assert cfg.mask_key("sk-1234567890") == "sk-1…7890"
+
+
+def test_connection_status_roundtrip(cfg):
+    cfg.save_connection_status("gemini", "gemini-2.5-flash", True)
+    st = cfg.get_connection_status()
+    assert st["provider"] == "gemini"
+    assert st["ok"] is True
+    assert "checked_at" in st
+
+
+def test_list_providers(cfg):
+    cfg.save_provider("gemini", api_key="gemini-key-123456", model="gemini-2.5-flash")
+    cfg.save_provider("zen", api_key="zen-key-123456", model="big-pickle")
+    rows = {r["provider"]: r for r in cfg.list_providers()}
+    assert set(rows) == {"gemini", "zen"}
+    assert rows["zen"]["active"] is True  # last saved becomes active
+    assert rows["gemini"]["active"] is False
+    assert "…" in rows["gemini"]["key_masked"]
+
+
+def test_logout_removes_provider(cfg):
+    cfg.save_provider("gemini", api_key="g-key")
+    assert cfg.logout("gemini") is True
+    assert cfg.get_api_key("gemini") == ""
+    # active provider + status cleared
+    assert cfg.read_config().get("provider") is None
+    assert cfg.logout("gemini") is False  # already gone

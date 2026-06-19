@@ -11,6 +11,7 @@ The rest of the codebase keeps reading from os.environ unchanged.
 import os
 import json
 import stat
+import time
 from pathlib import Path
 
 
@@ -136,6 +137,66 @@ def get_api_key(provider: str) -> str:
     if isinstance(entry, dict):
         return entry.get("api_key", "") or ""
     return ""
+
+
+def mask_key(key: str) -> str:
+    if not key:
+        return ""
+    if len(key) <= 8:
+        return "*" * len(key)
+    return f"{key[:4]}…{key[-4:]}"
+
+
+def save_connection_status(provider: str, model: str, ok: bool) -> None:
+    """Persist the result of the last connection test for banner display."""
+    cfg = read_config()
+    cfg["status"] = {
+        "provider": provider,
+        "model": model,
+        "ok": bool(ok),
+        "checked_at": int(time.time()),
+    }
+    write_config(cfg)
+
+
+def get_connection_status() -> dict:
+    st = read_config().get("status")
+    return st if isinstance(st, dict) else {}
+
+
+def list_providers() -> list[dict]:
+    """List providers that have a stored API key, with masked key + model."""
+    auth = read_auth()
+    cfg = read_config()
+    models = cfg.get("models") if isinstance(cfg.get("models"), dict) else {}
+    active = cfg.get("provider")
+    out = []
+    for prov in PROVIDERS:
+        entry = auth.get(prov)
+        key = entry.get("api_key", "") if isinstance(entry, dict) else ""
+        if key:
+            out.append({
+                "provider": prov,
+                "model": models.get(prov) or default_model(prov),
+                "key_masked": mask_key(key),
+                "active": prov == active,
+            })
+    return out
+
+
+def logout(provider: str) -> bool:
+    """Remove a provider's stored credentials. Returns True if something was removed."""
+    auth = read_auth()
+    if provider not in auth:
+        return False
+    del auth[provider]
+    write_auth(auth)
+    cfg = read_config()
+    if cfg.get("provider") == provider:
+        cfg.pop("provider", None)
+        cfg.pop("status", None)
+        write_config(cfg)
+    return True
 
 
 def is_configured() -> bool:

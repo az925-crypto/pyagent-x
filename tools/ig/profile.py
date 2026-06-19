@@ -1,6 +1,7 @@
 import time
 import asyncio
-from ._shared import get_client, _SuppressInstaErrors
+from ._shared import get_client, _SuppressInstaErrors, friendly_ig_error
+from ._cache import cache_get, cache_set
 
 
 def _ents(users):
@@ -57,9 +58,18 @@ def _run(username: str, followers_amount: int, following_amount: int) -> dict:
     except ImportError:
         return {"success": False, "error": "instagrapi not installed. pip install instagrapi"}
     except Exception as e:
-        return {"success": False, "error": str(e)}
+        return {"success": False, "error": friendly_ig_error(e)}
 
 
-async def ig_profile(username: str, followers_amount: int = 100, following_amount: int = 100) -> dict:
+async def ig_profile(username: str, followers_amount: int = 100, following_amount: int = 100,
+                     use_cache: bool = True) -> dict:
     # instagrapi calls are blocking; run them off the event loop.
-    return await asyncio.to_thread(_run, username, followers_amount, following_amount)
+    key = f"profile:{username}:{followers_amount}:{following_amount}"
+    if use_cache:
+        cached = cache_get(key)
+        if cached:
+            return cached
+    res = await asyncio.to_thread(_run, username, followers_amount, following_amount)
+    if use_cache and res.get("success"):
+        cache_set(key, res)
+    return res
